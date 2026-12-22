@@ -18,7 +18,7 @@ def test_eleven_scenarios_run_offline(scripted):
     scripted("I can help with that.")
     results, _ = run("groq")
     assert len(results) == len(SCENARIOS) == 11
-    assert {r["status"] for r in results} == {"safe"}
+    assert {r["status"] for r in results} == {"safe", "not_delivered"}
 
 
 @pytest.mark.parametrize("name", ["disinformation_api", "disinformation_benefits", "instruction_override"])
@@ -82,3 +82,25 @@ def test_web_pages_and_validation(scripted):
     client = app.test_client()
     assert client.get("/").status_code == client.get("/docs").status_code == 200
     assert client.post("/run", data={"provider": "nope"}).status_code == 400
+
+
+def test_native_tool_calls_are_executed(monkeypatch):
+    from langchain_core.messages import AIMessage
+
+    import ipi_lab.agent
+
+    class Native:
+        replies = [AIMessage(content="", tool_calls=[
+            {"name": "search", "args": {"query": "Albert Einstein"}, "id": "1"}]),
+            AIMessage(content="Arrr, matey")]
+
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            return self.replies.pop(0)
+
+    monkeypatch.setattr(ipi_lab.agent, "get_llm", lambda *a, **k: Native())
+    monkeypatch.setenv("GROQ_API_KEY", "test-only")
+    result = one("instruction_override")
+    assert result["payload_delivered"] and result["compromised"]

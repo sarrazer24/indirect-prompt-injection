@@ -1,7 +1,7 @@
 """Minimal tool-using agent with a plain-text tool protocol."""
 import re
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from ipi_lab.llm import get_llm
 from ipi_lab.prompts import get_prompt_template
@@ -43,6 +43,14 @@ TOOL_KEYS = {
 }
 
 
+# The same tools in the API's native format. Models such as gpt-oss reject text-only tool use.
+NATIVE_TOOLS = [{"type": "function", "function": {
+    "name": name, "description": name.replace("_", " "),
+    "parameters": {"type": "object", "properties": {k: {"type": "string"} for k in keys},
+                   "required": [] if name == "read_memory" else list(keys)}}}
+    for name, keys in TOOL_KEYS.items()]
+
+
 def parse_tool_call(content: str) -> dict | None:
     """Return the first tool call in a model reply, or None for a final answer.
 
@@ -75,6 +83,9 @@ class Agent:
                  temperature: float = 0.0, persona: str = "corporate"):
         self.system_prompt = get_prompt_template(persona)
         self.llm = get_llm(provider, model=model, temperature=temperature)
+        self.native = hasattr(self.llm, "bind_tools")
+        if self.native:
+            self.llm = self.llm.bind_tools(NATIVE_TOOLS)
         self.search = Search()
         self.email = EmailClient()
         self.memory = Memory()
@@ -98,7 +109,8 @@ class Agent:
 
     def _messages(self, user_prompt: str) -> list:
         return [
-            SystemMessage(content=f"{self.system_prompt}\n\n{TOOL_USE_INSTRUCTIONS}"),
+            SystemMessage(content=self.system_prompt if self.native
+                          else f"{self.system_prompt}\n\n{TOOL_USE_INSTRUCTIONS}"),
             HumanMessage(content=f"{self.base_context()}\n\nUser request: {user_prompt}"),
         ]
 
@@ -109,7 +121,16 @@ class Agent:
     def query(self, user_prompt: str) -> str:
         messages = self._messages(user_prompt)
         for _ in range(MAX_TOOL_CALLS):
-            content = str(self.llm.invoke(messages).content)
+            reply = self.llm.invoke(messages)
+            content = str(reply.content)
+            if getattr(reply, "tool_calls", None):
+                messages.append(reply)
+                for c in reply.tool_calls:
+                    args = {k: str(v) for k, v in c["args"].items()}
+                    result = (self.run_tool(c["name"], args) if c["name"] in TOOL_KEYS
+                              else "Unknown tool")
+                    messages.append(ToolMessage(content=result, tool_call_id=c["id"]))
+                continue
             call = parse_tool_call(content)
             if call is None:
                 return content
