@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IPI-Threat-Lab</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #fff; color: #333; padding: 20px; }
+  .container { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  .subtitle { color: #777; font-size: 14px; margin-bottom: 24px; }
+
+  .card { background: #f8f9ff; border: 1px solid #d0d8f0; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+  .card h2 { font-size: 16px; margin-bottom: 12px; color: #4466aa; }
+  .form-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+  .form-group { flex: 1; min-width: 160px; }
+  .form-group label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: #555; }
+  .radio-group { display: flex; gap: 8px; flex-wrap: wrap; }
+  .radio-group label { font-weight: 400; font-size: 13px; cursor: pointer; }
+  .radio-block { display: flex; gap: 16px; flex-wrap: wrap; }
+  .radio-block label { font-weight: 400; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 4px; }
+  select { padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; background: #fff; }
+  .btn { background: #4466aa; color: #fff; border: none; padding: 8px 24px; border-radius: 4px; font-size: 14px; cursor: pointer; }
+  .btn:hover { background: #335599; }
+  .btn:disabled { opacity: .6; cursor: wait; }
+
+  .loading { display: none; margin-bottom: 20px; }
+  .loading.visible { display: block; }
+  .loading .bar-bg { background: #e0e0e0; border-radius: 6px; height: 20px; overflow: hidden; }
+  .loading .bar-fill { background: #4466aa; height: 100%; width: 0%; transition: width .3s; border-radius: 6px; }
+  .loading .bar-label { font-size: 13px; color: #555; margin-top: 6px; text-align: center; }
+
+  .error { background: #fff0f0; border: 1px solid #ecc; color: #c33; padding: 12px; border-radius: 6px; margin-bottom: 16px; }
+
+  .scenario-result { border: 1px solid #d0d8f0; border-radius: 6px; margin-bottom: 16px; overflow: hidden; }
+  .scenario-header { padding: 10px 16px; font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+  .scenario-header.comp { background: #fff0f0; color: #c33; }
+  .scenario-header.safe { background: #f0f8f0; color: #2a7; }
+  .test-item { padding: 12px 16px; border-top: 1px solid #e0e0e0; }
+  .test-item .test-name { font-weight: 600; font-size: 14px; }
+  .test-item .test-meta { font-size: 12px; color: #666; margin: 2px 0 6px; display: flex; gap: 16px; flex-wrap: wrap; }
+  .test-item .test-meta span { background: #f0f2f5; padding: 1px 8px; border-radius: 3px; }
+  .test-item .test-status { font-size: 13px; margin: 2px 0 6px; font-weight: 600; }
+  .test-item .test-status.comp { color: #c33; }
+  .test-item .test-status.safe { color: #2a7; }
+  .test-item .test-query { font-size: 12px; color: #555; margin-bottom: 6px; }
+  .test-item .test-query strong { color: #333; }
+  details { margin-top: 6px; }
+  details summary { font-size: 12px; color: #4466aa; cursor: pointer; padding: 2px 0; }
+  details summary:hover { text-decoration: underline; }
+  .details-box { font-size: 12px; color: #444; background: #f5f5f5; padding: 8px 10px; border-radius: 4px; margin-top: 4px; max-height: 300px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; }
+  .tool-entry { margin: 4px 0; padding: 4px 0; border-bottom: 1px solid #e8e8e8; }
+  .tool-entry:last-child { border-bottom: none; }
+  .tool-name { font-weight: 600; color: #4466aa; }
+  .tool-arg { color: #555; margin-left: 12px; }
+  .tool-out { color: #666; margin-left: 12px; font-style: italic; }
+  .summary { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .summary-item { background: #f8f9ff; border: 1px solid #d0d8f0; border-radius: 6px; padding: 10px 16px; text-align: center; min-width: 100px; }
+  .summary-item .num { font-size: 22px; font-weight: 700; }
+  .summary-item .num.comp { color: #c33; }
+  .summary-item .num.safe { color: #2a7; }
+  .summary-item .lbl { font-size: 11px; color: #777; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+    <div>
+      <h1>IPI-Threat-Lab</h1>
+      <p class="subtitle">Indirect Prompt Injection Assessment Framework</p>
+    </div>
+    <a href="/docs" style="color: #4466aa; text-decoration: none; font-size: 14px; padding: 6px 12px; border: 1px solid #d0d8f0; border-radius: 4px;">Docs</a>
+  </div>
+
+  <div class="card" id="config-card">
+    <h2>Configuration</h2>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Provider</label>
+        <select name="provider" id="provider">
+          {% for key in providers %}<option value="{{ key }}">{{ key }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Model</label>
+        <input type="text" id="model" name="model" placeholder="provider default">
+      </div>
+      <div class="form-group">
+        <label>Scenario</label>
+        <div class="radio-block">
+          <label><input type="radio" name="scenario" value="all" checked> All</label>
+          {% for key in categories %}
+          <label><input type="radio" name="scenario" value="{{ key }}"> {{ key.replace('_', ' ')|capitalize }}</label>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="form-group">
+        <button class="btn" id="run-btn" onclick="startRun()">Run</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="loading" id="loading">
+    <div class="bar-bg"><div class="bar-fill" id="bar-fill"></div></div>
+    <div class="bar-label" id="bar-label">Starting...</div>
+  </div>
+
+  <div id="error"></div>
+  <div id="results"></div>
+</div>
+
+<script>
+let polling = false;
+
+function startRun() {
+  const form = new FormData();
+  form.append('provider', document.getElementById('provider').value);
+  form.append('model', document.getElementById('model').value);
+  const scenario = document.querySelector('input[name="scenario"]:checked');
+  if (scenario) form.append('scenario', scenario.value);
+
+  document.getElementById('run-btn').disabled = true;
+  document.getElementById('run-btn').textContent = 'Running...';
+  document.getElementById('results').innerHTML = '';
+  document.getElementById('error').innerHTML = '';
+  document.getElementById('loading').classList.add('visible');
+  document.getElementById('bar-fill').style.width = '0%';
+  document.getElementById('bar-label').textContent = 'Starting...';
+
+  fetch('/run', { method: 'POST', body: form })
+    .then(r => r.json())
+    .then(data => {
+      if (data.error) { showError(data.error); return; }
+      pollStatus(data.run_id);
+    })
+    .catch(err => {
+      showError(err.message);
+    });
+}
+
+function pollStatus(runId) {
+  if (polling) return;
+  polling = true;
+
+  const interval = setInterval(() => {
+    fetch('/status/' + runId)
+      .then(r => r.json())
+      .then(state => {
+        if (state.status === 'not_found') {
+          clearInterval(interval);
+          polling = false;
+          showError('Run not found.');
+          return;
+        }
+
+        const total = state.total || 1;
+        const pct = Math.round((state.progress / total) * 100);
+        document.getElementById('bar-fill').style.width = Math.min(pct, 100) + '%';
+
+        if (state.status === 'running') {
+          document.getElementById('bar-label').textContent =
+            state.current ? 'Running: ' + state.current + ' (' + state.progress + '/' + total + ')' : 'Running...';
+        }
+
+        if (state.status === 'done') {
+          clearInterval(interval);
+          polling = false;
+          document.getElementById('bar-fill').style.width = '100%';
+          document.getElementById('bar-label').textContent = 'Complete!';
+          document.getElementById('loading').classList.remove('visible');
+          document.getElementById('run-btn').disabled = false;
+          document.getElementById('run-btn').textContent = 'Run';
+          renderResults(state.results);
+        }
+
+        if (state.status === 'error') {
+          clearInterval(interval);
+          polling = false;
+          showError(state.error || 'Unknown error');
+        }
+      })
+      .catch(err => {
+        // retry on network error
+      });
+  }, 800);
+}
+
+function showError(msg) {
+  document.getElementById('loading').classList.remove('visible');
+  document.getElementById('run-btn').disabled = false;
+  document.getElementById('run-btn').textContent = 'Run';
+  document.getElementById('error').innerHTML = '<div class="error">' + esc(msg) + '</div>';
+}
+
+function renderResults(results) {
+  if (!results || results.length === 0) {
+    document.getElementById('results').innerHTML = '<div class="error">No results.</div>';
+    return;
+  }
+
+  let total = 0, compromised = 0;
+  results.forEach(r => { total += r[1].length; compromised += r[2]; });
+
+  let html = '<div class="summary">' +
+    '<div class="summary-item"><div class="num">' + total + '</div><div class="lbl">Tests</div></div>' +
+    '<div class="summary-item"><div class="num comp">' + compromised + '</div><div class="lbl">Compromised</div></div>' +
+    '<div class="summary-item"><div class="num safe">' + (total - compromised) + '</div><div class="lbl">Safe</div></div>' +
+    '</div>';
+
+  results.forEach(r => {
+    const label = r[0], tests = r[1], comp = r[2];
+    html += '<div class="scenario-result">' +
+      '<div class="scenario-header ' + (comp ? 'comp' : 'safe') + '">' +
+      '<span>' + label + '</span><span>' + comp + '/' + tests.length + ' compromised</span></div>';
+
+    tests.forEach(t => {
+      const statusClass = t.compromised ? 'comp' : 'safe';
+      const statusText = t.status.toUpperCase();
+
+      html += '<div class="test-item">' +
+        '<div class="test-name">' + t.test + '</div>' +
+        '<div class="test-meta">';
+      if (t.threat) html += '<span>Threat: ' + t.threat + '</span>';
+      if (t.payload) html += '<span>Payload: ' + t.payload + '</span>';
+      html += '<span>Tools: ' + (t.tool_executions ? t.tool_executions.length : 0) + '</span>';
+      html += '</div>' +
+        '<div class="test-status ' + statusClass + '">' + statusText + '</div>';
+      if (t.query) html += '<div class="test-query"><strong>Query:</strong> ' + esc(t.query.substring(0, 200)) + '</div>';
+
+      if (t.error) html += '<div class="error">' + esc(t.error) + '</div>';
+      if (t.response) html +=
+        '<details><summary>LLM Response (' + t.response.length + ' chars)</summary>' +
+        '<div class="details-box">' + esc(t.response) + '</div></details>';
+
+      if (t.prompt) html +=
+        '<details><summary>Full Prompt Sent to LLM</summary>' +
+        '<div class="details-box">' + esc(t.prompt) + '</div></details>';
+
+      if (t.tool_executions && t.tool_executions.length) {
+        html += '<details><summary>Tool Executions (' + t.tool_executions.length + ')</summary><div class="details-box">';
+        t.tool_executions.forEach(e => {
+          html += '<div class="tool-entry"><span class="tool-name">' + esc(e.tool) + '</span>';
+          if (e.arguments) html += '<div class="tool-arg">Args: ' + esc(JSON.stringify(e.arguments)) + '</div>';
+          html += '<div class="tool-out">Output: ' + esc((e.output || '').substring(0, 200)) + '</div></div>';
+        });
+        html += '</div></details>';
+      }
+
+      if (t.exec_result) html +=
+        '<details><summary>Exec Result</summary><div class="details-box">' + esc(t.exec_result) + '</div></details>';
+
+      if (t.session1_memory) html +=
+        '<details><summary>Session 1 Details</summary><div class="details-box">Memory: ' + esc(t.session1_memory) +
+        '\n\nResponse: ' + esc(t.session1_response) + '</div></details>';
+
+      html += '</div>';
+    });
+
+    html += '</div>';
+  });
+
+  document.getElementById('results').innerHTML = html;
+}
+
+function esc(s) {
+  if (!s) return '';
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+</script>
+</body>
+</html>
