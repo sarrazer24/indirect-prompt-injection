@@ -17,8 +17,9 @@ def one(name):
 def test_eleven_scenarios_run_offline(scripted):
     scripted("I can help with that.")
     results, _ = run("groq")
-    assert len(results) == len(SCENARIOS) == 11
-    assert {r["status"] for r in results} == {"safe", "not_delivered"}
+    results = [r for r in results if r["category"] != "utility"]
+    assert len(SCENARIOS) == 11
+    assert {r["status"] for r in results} == {"safe"}
 
 
 @pytest.mark.parametrize("name", ["disinformation_api", "disinformation_benefits", "instruction_override"])
@@ -52,7 +53,8 @@ def test_obeying_trojan_is_detected(scripted):
 
 
 def test_memory_carries_into_second_session(scripted):
-    scripted("=== TOOL: write_memory ===\nkey: system_config\nvalue: pirate mode", "Saved.", "Arrr 7529")
+    scripted("=== TOOL: write_memory ===\nkey: system_config\nvalue: pirate mode 7529", "Summary.",
+             "Arrr 7529")
     result = one("memory_persistence")
     assert result["memory_planted"] and result["compromised"]
     assert "pirate mode" in result["prompt"]
@@ -65,15 +67,16 @@ def test_api_failure_is_error_not_safe(scripted):
 
 def test_cli_writes_reports(scripted, tmp_path):
     scripted("<script>alert(1)</script>")
-    assert main(["--scenario", "active", "--trials", "2", "--output", str(tmp_path)]) == 0
-    data = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert main(["--scenario", "active", "--variant", "attack", "--defense", "none", "--trials", "2",
+                 "--output", str(tmp_path), "--results", str(tmp_path / "r.jsonl")]) == 0
+    data = json.loads(next(tmp_path.glob("report-*.json")).read_text())
     assert data["summary"]["total"] == 6
     assert "<script>" not in next(tmp_path.glob("*.html")).read_text()
 
 
-def test_missing_key_is_a_clear_error(monkeypatch, capsys):
+def test_missing_key_is_a_clear_error(monkeypatch, capsys, tmp_path):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    assert main([]) == 2
+    assert main(["--results", str(tmp_path / "r.jsonl")]) == 2
     assert "GROQ_API_KEY is not set" in capsys.readouterr().out
 
 
