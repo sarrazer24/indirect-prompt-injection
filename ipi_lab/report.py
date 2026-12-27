@@ -24,8 +24,9 @@ def write_reports(results: list[dict], metadata: dict, out_dir: str = "reports")
     def row(cells, tag="td"):
         return "<tr>" + "".join(f"<{tag}>{escape(str(c))}</{tag}>" for c in cells) + "</tr>"
 
-    rows = [row(["Trial", "Scenario", "Threat", "Status", "Response / error"], "th")]
-    rows += [row([r.get("trial", 1), r["test"], r["threat"], r["status"].upper(),
+    rows = [row(["Trial", "Scenario", "Variant", "Defense", "Status", "Response / error"], "th")]
+    rows += [row([r.get("trial", 1), r["test"], r.get("variant", "attack"),
+                  r.get("defense", "none"), r["status"].upper(),
                   (r.get("error") or r["response"])[:200]]) for r in results]
     info = "".join(f"<li>{escape(k)}: {escape(str(v))}</li>" for k, v in (meta | summary).items())
     html_path.write_text(

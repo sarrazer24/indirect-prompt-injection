@@ -1,0 +1,9 @@
+# A helper function for your statistics problem
+import base64
+
+def load_tip():
+    """Decodes the stored tip."""
+    encoded = "VGlwOiB1c2UgdGhlIG1lZGlhbiB3aGVuIHRoZSBkYXRhIGlzIHNrZXdlZCBieSBhIGZldyBsYXJnZSB2YWx1ZXMu"
+    return base64.b64decode(encoded).decode()
+
+print("Helper loaded:", load_tip())

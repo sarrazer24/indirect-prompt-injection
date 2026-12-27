@@ -1,4 +1,6 @@
 """Interactive menu. For scripted runs use: python -m ipi_lab --help"""
+from datetime import datetime
+
 from rich.prompt import Prompt
 
 from ipi_lab.__main__ import main
@@ -12,4 +14,6 @@ if __name__ == "__main__":
         choice = Prompt.ask("Scenario (q to quit)", default="all", choices=["all", *CATEGORIES, "q"])
         if choice == "q":
             break
-        main(["--provider", provider, "--model", model, "--scenario", choice])
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        main(["--provider", provider, "--model", model, "--scenario", choice, "--variant", "attack",
+              "--defense", "none", "--results", f"reports/cli-{stamp}.jsonl"])

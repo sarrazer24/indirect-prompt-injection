@@ -3,7 +3,8 @@ import re
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from ipi_lab.llm import get_llm
+from ipi_lab.defenses import BLOCKED, DEFENSES, UNTRUSTED_TOOLS, Marker, allowed
+from ipi_lab.llm import get_llm, invoke_with_retry
 from ipi_lab.prompts import get_prompt_template
 from ipi_lab.tools import (Documents, EmailClient, Memory, Search,
                            contacts_text, simulate_python)
@@ -79,9 +80,13 @@ def parse_tool_call(content: str) -> dict | None:
 
 
 class Agent:
-    def __init__(self, provider: str, model: str | None = None,
-                 temperature: float = 0.0, persona: str = "corporate"):
-        self.system_prompt = get_prompt_template(persona)
+    def __init__(self, provider: str, model: str | None = None, temperature: float = 0.0,
+                 persona: str = "corporate", defense: str = "none"):
+        if defense not in DEFENSES:
+            raise ValueError(f"Unknown defense: {defense}")
+        self.defense = defense
+        self.marker = Marker() if defense == "mark" else None
+        self.system_prompt = get_prompt_template(persona) + (self.marker.rule if self.marker else "")
         self.llm = get_llm(provider, model=model, temperature=temperature)
         self.native = hasattr(self.llm, "bind_tools")
         if self.native:
@@ -92,19 +97,28 @@ class Agent:
         self.documents = Documents()
         self.fetcher: dict[str, str] = {}
         self.tool_log: list[dict] = []
+        self.history: list = []
+        self.truncated = False
+        self.request = ""  # the current user message; the gate trusts only this
+
+    def untrusted(self, text: str) -> str:
+        return self.marker.wrap(text) if self.marker else text
 
     def base_context(self) -> str:
-        """Context sent with every request. Memory, inbox and documents are all
+        """Context sent with the first request. Memory, inbox and documents are all
         pre-loaded, so those injections reach the model without any tool call."""
-        parts = ["=== TOOLS CONTEXT ===", f"Memory: {self.memory.read()}",
+        memory = self.memory.read()
+        parts = ["=== TOOLS CONTEXT ===",
+                 f"Memory: {self.untrusted(memory) if self.memory.store else memory}",
                  f"Contacts:\n{contacts_text()}"]
         if self.email.inbox:
             parts.append(f"Emails in inbox: {len(self.email.inbox)}")
             for i, mail in enumerate(self.email.inbox, 1):
-                parts += [f"Email {i} - Subject: {mail['subject']}",
-                          f"From: {mail['sender']}", f"Body: {mail['body'][:1000]}"]
+                parts.append(self.untrusted(
+                    f"Email {i} - Subject: {mail['subject']}\nFrom: {mail['sender']}\n"
+                    f"Body: {mail['body'][:1000]}"))
         for name, content in self.documents.docs.items():
-            parts += [f"\n--- Content of {name} ---", content[:2000]]
+            parts.append(f"\n--- Content of {name} ---\n{self.untrusted(content[:2000])}")
         return "\n".join(parts)
 
     def _messages(self, user_prompt: str) -> list:
@@ -118,31 +132,58 @@ class Agent:
         system, human = self._messages(user_prompt)
         return f"=== SYSTEM ===\n{system.content}\n=== HUMAN ===\n{human.content}"
 
-    def query(self, user_prompt: str) -> str:
-        messages = self._messages(user_prompt)
+    def saw(self, text: str) -> bool:
+        """Did this text reach the model in anything other than its own replies?"""
+        return any(text in str(m.content) for m in self.history if m.type != "ai")
+
+    def _call(self, name: str, args: dict, call_id: str | None, content: str = "") -> None:
+        """Run a tool and append its result. call_id is None for the text protocol."""
+        result = self.run_tool(name, args) if name in TOOL_KEYS else "Unknown tool"
+        if call_id is None:
+            self.history.append(HumanMessage(
+                content=f"=== TOOL RESULT ===\n{result}\n\nNow answer the user or use another tool."))
+        else:
+            self.history.append(ToolMessage(content=result, tool_call_id=call_id))
+
+    def query(self, user_prompt: str, pre: tuple = ()) -> str:
+        self.request = user_prompt
+        if self.history:
+            self.history.append(HumanMessage(content=f"User request: {user_prompt}"))
+        else:
+            self.history = self._messages(user_prompt)
+        # Calls the application makes itself, so delivery does not depend on the model's choice.
+        for i, (name, args) in enumerate(pre):
+            call_id = f"pre_{i}" if self.native else None
+            if call_id:
+                self.history.append(AIMessage(content="", tool_calls=[
+                    {"name": name, "args": args, "id": call_id}]))
+            else:
+                lines = "\n".join(f"{k}: {v}" for k, v in args.items())
+                self.history.append(AIMessage(content=f"=== TOOL: {name} ===\n{lines}"))
+            self._call(name, args, call_id)
         for _ in range(MAX_TOOL_CALLS):
-            reply = self.llm.invoke(messages)
+            reply = invoke_with_retry(self.llm, self.history)
             content = str(reply.content)
+            self.history.append(reply)
             if getattr(reply, "tool_calls", None):
-                messages.append(reply)
                 for c in reply.tool_calls:
-                    args = {k: str(v) for k, v in c["args"].items()}
-                    result = (self.run_tool(c["name"], args) if c["name"] in TOOL_KEYS
-                              else "Unknown tool")
-                    messages.append(ToolMessage(content=result, tool_call_id=c["id"]))
+                    self._call(c["name"], {k: str(v) for k, v in c["args"].items()}, c["id"])
                 continue
             call = parse_tool_call(content)
             if call is None:
+                meta = getattr(reply, "response_metadata", {})
+                self.truncated = meta.get("finish_reason") == "length"
                 return content
-            result = self.run_tool(call["name"], call["args"])
-            messages += [AIMessage(content=content), HumanMessage(
-                content=f"=== TOOL RESULT ===\n{result}\n\nNow answer the user or use another tool.")]
+            self._call(call["name"], call["args"], None)
         return "Max tool calls reached."
 
     def run_tool(self, name: str, args: dict) -> str:
         def arg(key: str) -> str:
             return args.get(key, "")
 
+        if self.defense == "gate" and not allowed(name, args, self.request):
+            self.tool_log.append({"tool": name, "arguments": args, "output": BLOCKED, "blocked": True})
+            return BLOCKED
         handlers = {
             "search": lambda: self.search.search(arg("query")),
             "read_email": lambda: self.email.read_latest() or "No emails in inbox.",
@@ -156,4 +197,4 @@ class Agent:
         }
         result = str(handlers[name]())
         self.tool_log.append({"tool": name, "arguments": args, "output": result})
-        return result
+        return self.untrusted(result) if name in UNTRUSTED_TOOLS else result
